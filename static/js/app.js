@@ -20,6 +20,102 @@ let activeView = "discover";
 let authMode = "signin";
 let allEvents = [];
 let debounceTimer;
+let demoMode = false;
+
+const demoEventsKey = "gather-demo-events";
+const demoRsvpsKey = "gather-demo-rsvps";
+
+function getDemoEvents() {
+    try {
+        const saved = localStorage.getItem(demoEventsKey);
+        if (saved) return JSON.parse(saved);
+    } catch {
+        localStorage.removeItem(demoEventsKey);
+    }
+
+    const examples = [
+        ["Design Systems Workshop", "Build reusable components and align your team around a shared visual language.", "Workshop", "Innovation Hub", 2, "Product Guild", 24, 18],
+        ["Friday Team Social", "Wrap up the week with casual games, snacks, and a few friendly challenges.", "Social", "The Rooftop", 5, "People Team", 40, 31],
+        ["Community 5K Run", "An easy-paced run for every level, followed by coffee and conversation.", "Sports", "Riverside Park", 8, "Wellness Club", 60, 42],
+        ["AI for Product Teams", "A practical session on identifying opportunities and safely adopting AI workflows.", "Talk", "Auditorium A", 11, "Engineering", 80, 56],
+        ["Volunteer Garden Day", "Help plant herbs and vegetables with the local community garden team.", "Volunteer", "Oak Street Garden", 14, "Community Office", 30, 19]
+    ];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const events = examples.map((item, index) => {
+        const start = new Date(today);
+        start.setDate(start.getDate() + item[4]);
+        start.setHours(index === 2 ? 8 : 17, 0, 0, 0);
+        return {
+            id: `demo-${index + 1}`, title: item[0], description: item[1],
+            category: item[2], location: item[3], start_at: start.toISOString(),
+            team_name: item[5], capacity: item[6], attending: item[7], image_url: ""
+        };
+    });
+    localStorage.setItem(demoEventsKey, JSON.stringify(events));
+    return events;
+}
+
+function getDemoRsvps() {
+    try {
+        return new Set(JSON.parse(localStorage.getItem(demoRsvpsKey) || "[]"));
+    } catch {
+        localStorage.removeItem(demoRsvpsKey);
+        return new Set();
+    }
+}
+
+function loadDemoEvents() {
+    allEvents = getDemoEvents();
+    joinedEvents = getDemoRsvps();
+    const teams = [...new Set(allEvents.map(item => item.team_name))].sort();
+    const selectedTeam = teamFilter.value;
+    teamFilter.innerHTML = '<option value="">Everyone</option>' +
+        teams.map(team => `<option value="${escapeHtml(team)}">${escapeHtml(team)}</option>`).join("");
+    teamFilter.value = teams.includes(selectedTeam) ? selectedTeam : "";
+
+    const search = searchInput.value.trim().toLowerCase();
+    const events = allEvents.filter(item => {
+        const matchesCategory = activeCategory === "All" || item.category === activeCategory;
+        const matchesTeam = !teamFilter.value || item.team_name === teamFilter.value;
+        const searchable = `${item.title} ${item.description} ${item.location} ${item.team_name}`.toLowerCase();
+        const matchesSearch = !search || searchable.includes(search);
+        const matchesView = activeView !== "mine" || joinedEvents.has(String(item.id)) || item.created_by === "demo";
+        return matchesCategory && matchesTeam && matchesSearch && matchesView;
+    });
+
+    document.querySelector("#listHeading").textContent = activeView === "mine" ? "Your events" : "Upcoming events";
+    eventCount.textContent = `${events.length} ${events.length === 1 ? "event" : "events"}`;
+    if (!events.length) {
+        eventGrid.innerHTML = '<div class="empty-state"><strong>No events found</strong><p>Try changing your filters, or create a new event.</p></div>';
+        return;
+    }
+
+    eventGrid.innerHTML = events.map(item => {
+        const joined = joinedEvents.has(String(item.id));
+        const full = item.attending >= item.capacity;
+        return `
+            <article class="event-card">
+                <div class="event-image"><span class="event-category">${escapeHtml(item.category)}</span></div>
+                <div class="event-content">
+                    <div class="event-date">${escapeHtml(formatDate(item.start_at))}</div>
+                    <h3>${escapeHtml(item.title)}</h3>
+                    <p class="event-description">${escapeHtml(item.description)}</p>
+                    <div class="event-meta">
+                        <span>📍 ${escapeHtml(item.location)}</span>
+                        <span>◉ ${escapeHtml(item.team_name)}</span>
+                    </div>
+                    <div class="event-footer">
+                        <span class="attendees">${item.attending} / ${item.capacity} going</span>
+                        <button class="join-button ${joined ? "joined" : ""}" data-event-id="${escapeHtml(item.id)}" ${joined || full ? "disabled" : ""}>
+                            ${joined ? "Joined ✓" : full ? "Full" : "Join"}
+                        </button>
+                    </div>
+                </div>
+            </article>
+        `;
+    }).join("");
+}
 
 function escapeHtml(value) {
     const element = document.createElement("span");
@@ -54,6 +150,10 @@ function showError(message) {
 }
 
 async function loadEvents() {
+    if (demoMode) {
+        loadDemoEvents();
+        return;
+    }
     if (!db) return;
     eventGrid.innerHTML = '<div class="empty-state">Loading events…</div>';
 
@@ -68,7 +168,7 @@ async function loadEvents() {
 
     allEvents = rows || [];
     joinedEvents = new Set();
-    if (currentUser && activeView === "mine") {
+    if (currentUser) {
         const { data: registrations, error: registrationError } = await db
             .from("event_attendees")
             .select("event_id")
@@ -77,17 +177,7 @@ async function loadEvents() {
             showError(`Could not load your RSVPs: ${registrationError.message}`);
             return;
         }
-        joinedEvents = new Set((registrations || []).map(item => item.event_id));
-    } else if (currentUser) {
-        const { data: registrations, error: registrationError } = await db
-            .from("event_attendees")
-            .select("event_id")
-            .eq("user_id", currentUser.id);
-        if (registrationError) {
-            showError(`Could not load your RSVPs: ${registrationError.message}`);
-            return;
-        }
-        joinedEvents = new Set((registrations || []).map(item => item.event_id));
+        joinedEvents = new Set((registrations || []).map(item => String(item.event_id)));
     }
 
     const teams = [...new Set(allEvents.map(item => item.team_name).filter(Boolean))].sort();
@@ -104,17 +194,17 @@ async function loadEvents() {
             showError(`Could not load attendance counts: ${countError.message}`);
             return;
         }
-        (counts || []).forEach(item => countsById.set(item.event_id, Number(item.attendee_count)));
+        (counts || []).forEach(item => countsById.set(String(item.event_id), Number(item.attendee_count)));
     }
 
     const search = searchInput.value.trim().toLowerCase();
-    let events = allEvents.filter(item => {
+    const events = allEvents.filter(item => {
         const matchesCategory = activeCategory === "All" || item.category === activeCategory;
         const matchesTeam = !teamFilter.value || item.team_name === teamFilter.value;
         const searchable = `${item.title} ${item.description} ${item.location} ${item.team_name}`.toLowerCase();
         const matchesSearch = !search || searchable.includes(search);
         const matchesView = activeView !== "mine" || (
-            currentUser && (joinedEvents.has(item.id) || item.created_by === currentUser.id)
+            currentUser && (joinedEvents.has(String(item.id)) || item.created_by === currentUser.id)
         );
         return matchesCategory && matchesTeam && matchesSearch && matchesView;
     });
@@ -130,8 +220,8 @@ async function loadEvents() {
     }
 
     eventGrid.innerHTML = events.map(item => {
-        const attendees = countsById.get(item.id) || 0;
-        const joined = joinedEvents.has(item.id);
+        const attendees = countsById.get(String(item.id)) || 0;
+        const joined = joinedEvents.has(String(item.id));
         const full = attendees >= item.capacity;
         const label = joined ? "Joined ✓" : (!currentUser ? "Sign in to join" : full ? "Full" : "Join");
         return `
@@ -173,6 +263,19 @@ async function loadEvents() {
 }
 
 async function joinEvent(button) {
+    if (demoMode) {
+        const eventId = button.dataset.eventId;
+        const events = getDemoEvents();
+        const item = events.find(event => String(event.id) === eventId);
+        if (!item || item.attending >= item.capacity || joinedEvents.has(eventId)) return;
+        item.attending += 1;
+        joinedEvents.add(eventId);
+        localStorage.setItem(demoEventsKey, JSON.stringify(events));
+        localStorage.setItem(demoRsvpsKey, JSON.stringify([...joinedEvents]));
+        showToast("RSVP saved in this browser.");
+        loadDemoEvents();
+        return;
+    }
     if (!currentUser) {
         authModal.showModal();
         return;
@@ -194,7 +297,7 @@ eventGrid.addEventListener("click", event => {
 });
 
 document.querySelector("#openCreateModal").addEventListener("click", () => {
-    if (!currentUser) {
+    if (!currentUser && !demoMode) {
         authModal.showModal();
         showToast("Sign in to create an event.");
         return;
@@ -204,6 +307,10 @@ document.querySelector("#openCreateModal").addEventListener("click", () => {
 });
 
 document.querySelector("#accountButton").addEventListener("click", async () => {
+    if (demoMode) {
+        showToast("Demo mode: changes are saved in this browser only.");
+        return;
+    }
     if (!currentUser) {
         authError.textContent = "";
         authModal.showModal();
@@ -251,15 +358,28 @@ eventForm.addEventListener("submit", async event => {
     const values = Object.fromEntries(new FormData(eventForm).entries());
     const submit = eventForm.querySelector('[type="submit"]');
     submit.disabled = true;
+    if (demoMode) {
+        const events = getDemoEvents();
+        events.push({
+            id: `demo-${Date.now()}`, title: values.title.trim(),
+            description: values.description.trim(), category: values.category,
+            team_name: values.team_name.trim(), location: values.location.trim(),
+            start_at: new Date(values.start_at).toISOString(), capacity: Number(values.capacity),
+            attending: 0, image_url: values.image_url.trim() || "", created_by: "demo"
+        });
+        localStorage.setItem(demoEventsKey, JSON.stringify(events));
+        submit.disabled = false;
+        eventForm.reset();
+        eventModal.close();
+        showToast("Event saved in this browser.");
+        loadDemoEvents();
+        return;
+    }
     const { error } = await db.from("events").insert({
-        title: values.title.trim(),
-        description: values.description.trim(),
-        category: values.category,
-        team_name: values.team_name.trim(),
-        location: values.location.trim(),
-        start_at: new Date(values.start_at).toISOString(),
-        capacity: Number(values.capacity),
-        image_url: values.image_url.trim() || null,
+        title: values.title.trim(), description: values.description.trim(),
+        category: values.category, team_name: values.team_name.trim(),
+        location: values.location.trim(), start_at: new Date(values.start_at).toISOString(),
+        capacity: Number(values.capacity), image_url: values.image_url.trim() || null,
         created_by: currentUser.id
     });
     submit.disabled = false;
@@ -312,13 +432,15 @@ for (const dialog of [eventModal, authModal]) {
 }
 
 async function start() {
-    if (!window.supabase?.createClient) {
-        showError("The Supabase client did not load. Check your internet connection and refresh.");
-        return;
-    }
-    if (!config.supabaseUrl || !config.supabaseAnonKey ||
-        config.supabaseUrl.includes("YOUR-PROJECT") || config.supabaseAnonKey.includes("YOUR-SUPABASE")) {
-        showError("Add your Supabase project URL and publishable key to static/js/config.js, then set up supabase/schema.sql. See the README.");
+    const hasSupabaseConfig = config.supabaseUrl && config.supabaseAnonKey &&
+        !config.supabaseUrl.includes("YOUR-PROJECT") &&
+        !config.supabaseAnonKey.includes("YOUR-SUPABASE");
+    if (!hasSupabaseConfig || !window.supabase?.createClient) {
+        demoMode = true;
+        document.querySelector(".team-label").textContent = "LOCAL DEMO";
+        setAccount(null);
+        loadDemoEvents();
+        showToast("Demo mode: saved in this browser only.");
         return;
     }
     db = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
