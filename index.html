@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#6c5ce7">
+    <meta name="description" content="Discover and organize events with your team.">
+    <title>Gather — team events</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="./" aria-label="Gather home">
+            <span class="brand-mark">G</span><span>Gather</span>
+        </a>
+        <nav class="side-nav" aria-label="Main navigation">
+            <button class="nav-item active" data-view="discover">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v9h13v-9M9 19v-5h6v5"/></svg>
+                Discover
+            </button>
+            <button class="nav-item" data-view="mine">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4V3Z"/></svg>
+                My events
+            </button>
+        </nav>
+        <div class="team-card">
+            <span class="team-label">SHARED SPACE</span>
+            <div class="team-row"><span class="team-dot"></span><strong>Team events</strong></div>
+        </div>
+        <button class="profile" id="accountButton">
+            <span class="profile-avatar" id="profileAvatar">?</span>
+            <span><strong id="accountName">Not signed in</strong><small id="accountHint">Sign in to join events</small></span>
+            <span class="chevron">⌄</span>
+        </button>
+    </aside>
+
+    <main class="main-content">
+        <header class="topbar">
+            <label class="search-box">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+                <input id="searchInput" type="search" placeholder="Search events, places, or teams" aria-label="Search events">
+            </label>
+            <button class="create-button" id="openCreateModal"><span>+</span> Create event</button>
+        </header>
+
+        <section class="hero">
+            <div>
+                <p class="eyebrow">BETTER TOGETHER</p>
+                <h1>Find your next<br><em>shared experience.</em></h1>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+                <span class="orbit orbit-one"></span><span class="orbit orbit-two"></span>
+                <span class="floating-person">👋</span>
+                <span class="floating-card card-one">Team plan</span>
+                <span class="floating-card card-two">Friday 5 PM</span>
+            </div>
+        </section>
+
+        <section class="filters" aria-label="Event filters">
+            <div class="category-pills" id="categoryFilters">
+                <button class="pill active" data-category="All">All</button>
+                <button class="pill" data-category="Workshop">Workshops</button>
+                <button class="pill" data-category="Social">Social</button>
+                <button class="pill" data-category="Sports">Sports</button>
+                <button class="pill" data-category="Talk">Talks</button>
+                <button class="pill" data-category="Volunteer">Volunteer</button>
+            </div>
+            <label class="team-filter"><span>Team</span><select id="teamFilter"><option value="">Everyone</option></select></label>
+        </section>
+
+        <section class="events-section">
+            <div class="section-heading"><h2 id="listHeading">Upcoming events</h2><span id="eventCount">Loading…</span></div>
+            <div class="event-grid" id="eventGrid" aria-live="polite"></div>
+        </section>
+    </main>
+</div>
+
+<dialog class="event-modal" id="eventModal">
+    <form id="eventForm">
+        <div class="modal-header">
+            <div><p class="eyebrow">BRING PEOPLE TOGETHER</p><h2>Create an event</h2></div>
+            <button type="button" class="icon-button" data-close="eventModal" aria-label="Close">×</button>
+        </div>
+        <div class="form-grid">
+            <label class="full">Event title<input name="title" required maxlength="120" placeholder="e.g. Summer team meetup"></label>
+            <label class="full">Description<textarea name="description" required maxlength="2000" rows="3" placeholder="What should people know?"></textarea></label>
+            <label>Category<select name="category" required><option>Workshop</option><option>Social</option><option>Sports</option><option>Talk</option><option>Volunteer</option></select></label>
+            <label>Team<input name="team_name" required maxlength="80" placeholder="Your team"></label>
+            <label>Location<input name="location" required maxlength="160" placeholder="Venue or online link"></label>
+            <label>Date and time<input name="start_at" type="datetime-local" required></label>
+            <label>Capacity<input name="capacity" type="number" min="1" max="10000" value="20" required></label>
+            <label>Image URL <span class="optional">(optional)</span><input name="image_url" type="url" placeholder="https://..."></label>
+        </div>
+        <p class="form-error" id="formError" role="alert"></p>
+        <div class="modal-actions">
+            <button type="button" class="secondary-button" data-close="eventModal">Cancel</button>
+            <button type="submit" class="create-button">Publish event</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="event-modal auth-modal" id="authModal">
+    <form id="authForm">
+        <div class="modal-header">
+            <div><p class="eyebrow">YOUR TEAM, YOUR EVENTS</p><h2 id="authTitle">Sign in</h2></div>
+            <button type="button" class="icon-button" data-close="authModal" aria-label="Close">×</button>
+        </div>
+        <p class="auth-copy" id="authCopy">Sign in to create events and RSVP with your team.</p>
+        <div class="form-grid">
+            <label class="full">Email<input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+            <label class="full">Password<input name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="At least 8 characters"></label>
+        </div>
+        <p class="form-error" id="authError" role="alert"></p>
+        <div class="modal-actions auth-actions">
+            <button type="button" class="text-button" id="authModeToggle">Need an account? Sign up</button>
+            <button type="submit" class="create-button" id="authSubmit">Sign in</button>
+        </div>
+    </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="static/js/config.js"></script>
+<script src="static/js/app.js" defer></script>
+</body>
+</html>
